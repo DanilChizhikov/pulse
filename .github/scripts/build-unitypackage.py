@@ -5,7 +5,7 @@ A .unitypackage is a gzipped tar with one folder per asset, named by the asset's
 it: the GUIDs are taken from there, so a missing .meta, a .meta without an asset or a duplicate GUID fails the build.
 
 Usage: python3 build-unitypackage.py <package-root> <asset-path> <output>
-  e.g. python3 build-unitypackage.py . Assets/Pulse com.dtech.pulse.1.0.0.unitypackage
+  e.g. python3 build-unitypackage.py . Assets/Parley com.dtech.parley.1.0.0.unitypackage
 """
 
 import gzip
@@ -24,6 +24,11 @@ def fail(message):
     sys.exit(1)
 
 
+def is_excluded(name, is_root):
+    return (name.startswith(".") or name.endswith("~") or name.endswith("~.meta")
+            or (is_root and name in EXCLUDED_ROOT_ENTRIES))
+
+
 def collect_assets(root, output):
     assets = []
     orphan_metas = []
@@ -32,16 +37,18 @@ def collect_assets(root, output):
         is_root = relative_directory == "."
         folders[:] = sorted(
             name for name in folders
-            if not name.startswith(".") and not (is_root and name in EXCLUDED_ROOT_ENTRIES)
+            if not is_excluded(name, is_root)
         )
 
         names = set(files) | set(folders)
         for name in sorted(names):
             path = os.path.join(directory, name)
-            if name.startswith(".") or (is_root and name in EXCLUDED_ROOT_ENTRIES):
+            if is_excluded(name, is_root):
                 continue
             if os.path.abspath(path) == output:
                 continue
+            if os.path.islink(path):
+                fail(f"Symlink assets are not supported: {os.path.relpath(path, root)}.")
             if name.endswith(".meta"):
                 if name[:-len(".meta")] not in names:
                     orphan_metas.append(os.path.relpath(path, root))
@@ -85,6 +92,8 @@ def main():
     root = os.path.abspath(sys.argv[1])
     asset_path = sys.argv[2].strip("/")
     output = os.path.abspath(sys.argv[3])
+    if os.path.islink(root) or not os.path.isdir(root):
+        fail("The package root must be a real directory.")
 
     assets, orphan_metas = collect_assets(root, output)
 
